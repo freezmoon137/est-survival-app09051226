@@ -18,13 +18,8 @@ from flask import Flask, request, jsonify, render_template
 from flask_cors import CORS
 import joblib
 from sklearn.ensemble import RandomForestRegressor
-try:
-    from sksurv.ensemble import RandomSurvivalForest
-    from sksurv.util import Surv
-    SKSURV_AVAILABLE = True
-except ImportError:
-    print("Warning: scikit-survival not available, using fallback model")
-    SKSURV_AVAILABLE = False
+from sksurv.ensemble import RandomSurvivalForest
+from sksurv.util import Surv
 
 # 配置日志
 logging.basicConfig(
@@ -37,15 +32,8 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# 创建Flask应用 - 明确指定模板和静态文件路径
-# 获取当前文件所在目录
-current_dir = os.path.dirname(os.path.abspath(__file__))
-template_dir = os.path.join(current_dir, 'templates')
-static_dir = os.path.join(current_dir, 'static')
-
-app = Flask(__name__, 
-           template_folder=template_dir,
-           static_folder=static_dir)
+# 创建Flask应用
+app = Flask(__name__)
 CORS(app)  # 启用跨域支持
 
 # 配置
@@ -190,75 +178,28 @@ def load_est_model():
                 logger.warning(f"从 {path} 加载模型失败: {e}")
                 continue
     
-    # 如果没有找到预训练模型，创建一个默认模型
-    logger.warning("未找到预训练模型，创建默认模型用于演示")
+    # 如果没有找到预训练模型，尝试创建默认模型
+    logger.warning("未找到预训练模型，尝试创建默认模型")
     try:
-        est_model = create_default_model()
-        model_loaded = True
-        logger.info("成功创建默认模型")
-        return True
+        default_model = create_default_model()
+        if default_model is not None:
+            est_model = default_model
+            model_loaded = True
+            logger.info("成功创建默认模型")
+            return True
+        else:
+            logger.error("无法创建默认模型：scikit-survival包不可用")
+            model_loaded = False
+            return False
     except Exception as e:
         logger.error(f"创建默认模型失败: {e}")
+        model_loaded = False
         return False
 
 def create_default_model():
-    """创建默认的EST模型用于演示"""
-    # 创建示例数据
-    np.random.seed(42)
-    n_samples = 1000
-    
-    # 生成特征数据
-    data = {
-        'Albumin': np.random.normal(40, 5, n_samples),
-        'Hemoglobin': np.random.normal(130, 15, n_samples),
-        'Creatinine': np.random.normal(80, 20, n_samples),
-        'Urea': np.random.normal(6, 2, n_samples),
-        'Sodium': np.random.normal(140, 3, n_samples),
-        'Potassium': np.random.normal(4, 0.5, n_samples),
-        'Coronary_Heart_Disease': np.random.binomial(1, 0.3, n_samples),
-        'Diabetes': np.random.binomial(1, 0.25, n_samples),
-        'Hypertension': np.random.binomial(1, 0.4, n_samples),
-        'Stroke': np.random.binomial(1, 0.15, n_samples),
-        'Malignancy': np.random.binomial(1, 0.2, n_samples),
-        'COPD': np.random.binomial(1, 0.1, n_samples),
-        'CKD': np.random.binomial(1, 0.3, n_samples),
-        'Liver_Disease': np.random.binomial(1, 0.1, n_samples),
-        'Dementia': np.random.binomial(1, 0.05, n_samples),
-        'Depression': np.random.binomial(1, 0.15, n_samples)
-    }
-    
-    X = pd.DataFrame(data)
-    
-    # 生成生存数据
-    # 基于特征计算风险评分
-    risk_score = (
-        -0.1 * (X['Albumin'] - 40) / 5 +
-        -0.1 * (X['Hemoglobin'] - 130) / 15 +
-        0.2 * (X['Creatinine'] - 80) / 20 +
-        0.1 * X['Coronary_Heart_Disease'] +
-        0.1 * X['Diabetes'] +
-        0.1 * X['CKD'] +
-        0.05 * X['Hypertension']
-    )
-    
-    # 生成生存时间
-    baseline_hazard = 0.01
-    hazard = baseline_hazard * np.exp(risk_score)
-    time = np.random.exponential(1/hazard)
-    
-    # 生成删失状态
-    censoring_time = np.random.exponential(1/0.005)  # 删失时间
-    observed_time = np.minimum(time, censoring_time)
-    event = time <= censoring_time
-    
-    # 创建结构化数组
-    y = Surv.from_arrays(event, observed_time)
-    
-    # 训练模型
-    model = ExtraSurvivalTrees(n_estimators=50, random_state=42)
-    model.fit(X, y)
-    
-    return model
+    """创建默认EST模型"""
+    logger.warning("scikit-survival不可用，无法创建默认模型")
+    return None
 
 def preprocess_input_data(data: Dict[str, Any]) -> pd.DataFrame:
     """预处理输入数据"""
@@ -553,15 +494,9 @@ if __name__ == '__main__':
         logger.error("模型加载失败，但仍启动Web服务器")
     
     # 启动Flask应用
-    # 获取环境变量中的端口，如果没有则使用5000
-    port = int(os.environ.get('PORT', 5000))
-    
-    # 根据环境变量决定是否开启调试模式
-    debug_mode = os.environ.get('FLASK_ENV') == 'development'
-    
     app.run(
         host='0.0.0.0',
-        port=port,
-        debug=debug_mode,
+        port=5000,
+        debug=True,
         threaded=True
     )
